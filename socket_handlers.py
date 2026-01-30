@@ -444,6 +444,125 @@ def register_handlers(sio):
         session_id = request.sid
         cancel_square_movement(session_id)
         emit('square_status', {'status': 'cancelled', 'message': 'Square movement cancelled'})
+    
+    # G-code execution state
+    gcode_execution_state = {}  # {session_id: {'state': 'idle'|'running'|'paused'|'cancelled', 'lines': [], 'current_line': 0}}
+    
+    @sio.on('start_gcode')
+    def handle_start_gcode(data):
+        """Start executing G-code"""
+        session_id = request.sid
+        if session_id not in active_connections:
+            emit('error', {'data': 'Not connected to CNC'})
+            return
+        
+        lines = data.get('lines', [])
+        if not lines:
+            emit('error', {'data': 'No G-code lines provided'})
+            return
+        
+        gcode_execution_state[session_id] = {
+            'state': 'running',
+            'lines': lines,
+            'current_line': 0
+        }
+        
+        conn = active_connections[session_id]
+        log_info(f"Starting G-code execution: {len(lines)} lines")
+        
+        # Start execution in a separate thread
+        def execute_gcode():
+            state = gcode_execution_state.get(session_id)
+            if not state:
+                return
+            
+            conn = active_connections.get(session_id)
+            if not conn:
+                return
+            
+            while state['current_line'] < len(state['lines']):
+                if state['state'] == 'cancelled':
+                    log_info("G-code execution cancelled")
+                    socketio.emit('gcode_status', {'status': 'cancelled', 'message': 'G-code execution cancelled', 'line': state['current_line']}, room=session_id)
+                    break
+                
+                if state['state'] == 'paused':
+                    # Wait until resumed
+                    while state['state'] == 'paused' and state['state'] != 'cancelled':
+                        time.sleep(0.1)
+                    if state['state'] == 'cancelled':
+                        break
+                
+                if state['state'] != 'running':
+                    break
+                
+                line = state['lines'][state['current_line']].strip()
+                if line and not line.startswith(';') and not line.startswith('('):
+                    log_debug(f"Executing line {state['current_line'] + 1}/{len(state['lines'])}: {line}")
+                    success, message = conn.send_command(line)
+                    
+                    if success:
+                        socketio.emit('gcode_status', {
+                            'status': 'running',
+                            'message': f'Line {state["current_line"] + 1}/{len(state["lines"])}: {line}',
+                            'line': state['current_line'],
+                            'lineNumber': state['current_line'] + 1
+                        }, room=session_id)
+                        # Wait a bit for command to execute
+                        time.sleep(0.3)
+                    else:
+                        socketio.emit('gcode_status', {
+                            'status': 'error',
+                            'message': f'Error at line {state["current_line"] + 1}: {message}',
+                            'line': state['current_line'],
+                            'lineNumber': state['current_line'] + 1
+                        }, room=session_id)
+                        log_error(f"G-code error at line {state['current_line'] + 1}: {message}")
+                        break
+                
+                state['current_line'] += 1
+            
+            if state['state'] != 'cancelled' and state['current_line'] >= len(state['lines']):
+                log_info("G-code execution completed")
+                socketio.emit('gcode_status', {
+                    'status': 'completed',
+                    'message': f'G-code execution completed ({len(state["lines"])} lines)',
+                    'line': state['current_line']
+                }, room=session_id)
+            
+            # Reset state
+            if session_id in gcode_execution_state:
+                gcode_execution_state[session_id]['state'] = 'idle'
+        
+        thread = threading.Thread(target=execute_gcode, daemon=True)
+        thread.start()
+    
+    @sio.on('pause_gcode')
+    def handle_pause_gcode():
+        """Pause G-code execution"""
+        session_id = request.sid
+        if session_id in gcode_execution_state:
+            gcode_execution_state[session_id]['state'] = 'paused'
+            log_info("G-code execution paused")
+            emit('gcode_status', {'status': 'paused', 'message': 'G-code execution paused'}, room=session_id)
+    
+    @sio.on('resume_gcode')
+    def handle_resume_gcode():
+        """Resume G-code execution"""
+        session_id = request.sid
+        if session_id in gcode_execution_state:
+            gcode_execution_state[session_id]['state'] = 'running'
+            log_info("G-code execution resumed")
+            emit('gcode_status', {'status': 'running', 'message': 'G-code execution resumed'}, room=session_id)
+    
+    @sio.on('cancel_gcode')
+    def handle_cancel_gcode():
+        """Cancel G-code execution"""
+        session_id = request.sid
+        if session_id in gcode_execution_state:
+            gcode_execution_state[session_id]['state'] = 'cancelled'
+            log_info("G-code execution cancelled")
+            emit('gcode_status', {'status': 'cancelled', 'message': 'G-code execution cancelled'}, room=session_id)
 
 
 def get_active_connections():

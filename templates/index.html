@@ -14,23 +14,48 @@
         <div class="panel left-panel">
             <!-- Connection Controls (Top) -->
             <div class="connection-controls">
-                <div class="connection-input-group">
-                    <label for="ipInput">IP Address:</label>
-                    <input type="text" id="ipInput" placeholder="192.168.1.15" value="192.168.1.15" class="connection-input">
+                <div class="connection-left">
+                    <div class="connection-input-group">
+                        <label for="ipInput">IP Address:</label>
+                        <input type="text" id="ipInput" placeholder="192.168.1.15" value="192.168.1.15" class="connection-input">
+                    </div>
+                    <div class="connection-buttons">
+                        <button class="connection-btn connect-btn" id="connectBtn" onclick="connectToCNC()" title="Connect">
+                            <span class="icon">▶</span>
+                        </button>
+                        <button class="connection-btn disconnect-btn" id="disconnectBtn" onclick="disconnectFromCNC()" disabled title="Disconnect">
+                            <span class="icon">⏸</span>
+                        </button>
+                        <button class="connection-btn" onclick="homeMachine()" id="homeBtn" disabled title="Home">
+                            <span class="icon">⌂</span>
+                        </button>
+                        <button class="connection-btn" onclick="resetMachine()" id="resetBtn" disabled title="Reset">
+                            <span class="icon">↻</span>
+                        </button>
+                    </div>
                 </div>
-                <div class="connection-buttons">
-                    <button class="connection-btn connect-btn" id="connectBtn" onclick="connectToCNC()" title="Connect">
-                        <span class="icon">▶</span>
-                    </button>
-                    <button class="connection-btn disconnect-btn" id="disconnectBtn" onclick="disconnectFromCNC()" disabled title="Disconnect">
-                        <span class="icon">⏸</span>
-                    </button>
-                    <button class="connection-btn" onclick="homeMachine()" id="homeBtn" disabled title="Home">
-                        <span class="icon">⌂</span>
-                    </button>
-                    <button class="connection-btn" onclick="resetMachine()" id="resetBtn" disabled title="Reset">
-                        <span class="icon">↻</span>
-                    </button>
+                <div class="connection-right">
+                    <div class="connection-input-group">
+                        <label for="gcodeFileInput">G-code File:</label>
+                        <input type="file" id="gcodeFileInput" accept=".gcode,.nc,.txt" style="display: none;" onchange="loadGcodeFile(event)">
+                        <button class="connection-file-btn" onclick="document.getElementById('gcodeFileInput').click()" title="Open G-code File">
+                            <span class="icon">📁</span> Open
+                        </button>
+                    </div>
+                    <div class="gcode-control-buttons">
+                        <button class="gcode-btn start-btn" id="gcodeStartBtn" onclick="startGcode()" disabled title="Start">
+                            <span class="icon">▶</span>
+                        </button>
+                        <button class="gcode-btn pause-btn" id="gcodePauseBtn" onclick="pauseGcode()" disabled title="Pause">
+                            <span class="icon">⏸</span>
+                        </button>
+                        <button class="gcode-btn resume-btn" id="gcodeResumeBtn" onclick="resumeGcode()" disabled title="Resume" style="display: none;">
+                            <span class="icon">▶</span>
+                        </button>
+                        <button class="gcode-btn cancel-btn" id="gcodeCancelBtn" onclick="cancelGcode()" disabled title="Cancel">
+                            <span class="icon">⏹</span>
+                        </button>
+                    </div>
                 </div>
             </div>
             
@@ -127,6 +152,7 @@
             <!-- G-code Tab -->
             <div class="tab-content active" id="gcode-content">
                 <div class="gcode-editor">
+                    <div class="gcode-lines" id="gcodeLines"></div>
                     <textarea id="gcodeTextarea" readonly placeholder="No G-code file loaded. Use File menu to open a file."></textarea>
                 </div>
             </div>

@@ -18,13 +18,29 @@ body {
     padding: 10px;
     border-bottom: 1px solid #d0d0d0;
     background: #f8f8f8;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 15px;
+}
+
+.connection-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.connection-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
 }
 
 .connection-input-group {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 8px;
 }
 
 .connection-input-group label {
@@ -40,6 +56,94 @@ body {
     border: 1px solid #ccc;
     border-radius: 3px;
     font-size: 12px;
+}
+
+.connection-file-btn {
+    padding: 6px 12px;
+    border: 1px solid #ccc;
+    background: white;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.2s;
+}
+
+.connection-file-btn:hover {
+    background: #f0f0f0;
+    border-color: #999;
+}
+
+.gcode-control-buttons {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.gcode-btn {
+    width: 32px;
+    height: 32px;
+    border: 1px solid #ccc;
+    background: white;
+    border-radius: 3px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    transition: all 0.2s;
+}
+
+.gcode-btn:hover:not(:disabled) {
+    background: #f0f0f0;
+    border-color: #999;
+}
+
+.gcode-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.gcode-btn.start-btn {
+    background: #28a745;
+    color: white;
+    border-color: #28a745;
+}
+
+.gcode-btn.start-btn:hover:not(:disabled) {
+    background: #218838;
+}
+
+.gcode-btn.pause-btn {
+    background: #ffc107;
+    color: #333;
+    border-color: #ffc107;
+}
+
+.gcode-btn.pause-btn:hover:not(:disabled) {
+    background: #e0a800;
+}
+
+.gcode-btn.resume-btn {
+    background: #28a745;
+    color: white;
+    border-color: #28a745;
+}
+
+.gcode-btn.resume-btn:hover:not(:disabled) {
+    background: #218838;
+}
+
+.gcode-btn.cancel-btn {
+    background: #dc3545;
+    color: white;
+    border-color: #dc3545;
+}
+
+.gcode-btn.cancel-btn:hover:not(:disabled) {
+    background: #c82333;
 }
 
 .connection-buttons {
@@ -394,6 +498,47 @@ body {
 .gcode-editor {
     flex: 1;
     overflow: auto;
+    position: relative;
+}
+
+.gcode-lines {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    pointer-events: none;
+    z-index: 1;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 8px;
+}
+
+.gcode-line {
+    padding: 0;
+    margin: 0;
+    min-height: 18px;
+    white-space: pre;
+    color: transparent;
+}
+
+.gcode-line.executed {
+    background-color: #d4edda;
+    color: #155724;
+}
+
+.gcode-line.current {
+    background-color: #fff3cd;
+    color: #856404;
+    font-weight: bold;
+}
+
+.gcode-line.error {
+    background-color: #f8d7da;
+    color: #721c24;
 }
 
 #gcodeTextarea {
@@ -404,8 +549,11 @@ body {
     font-size: 12px;
     padding: 8px;
     resize: none;
-    background: #ffffff;
+    background: transparent;
     color: #333;
+    position: relative;
+    z-index: 2;
+    line-height: 1.5;
 }
 
 #gcodeTextarea:focus {

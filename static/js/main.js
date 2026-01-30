@@ -11,12 +11,20 @@ let visualizerCtx = null;
 let toolPath = [];
 let currentPosition = { x: 0, y: 0, z: 0 };
 
+// G-code file state
+let loadedGcodeFile = null;
+let gcodeContent = '';
+let gcodeExecutionState = 'idle'; // 'idle', 'running', 'paused', 'cancelled'
+let gcodeCurrentLine = 0;
+let gcodeLines = [];
+
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
     initializeTabs();
     initializeVisualizer();
     updateStatusBar();
     checkExistingConnection();
+    restoreGcodeFile();
 });
 
 // Tab switching functionality
@@ -265,6 +273,35 @@ socket.on('square_status', (data) => {
     addLog(`Square Movement: ${data.message}`, data.status === 'error' ? 'error' : 'info');
 });
 
+socket.on('gcode_status', (data) => {
+    const status = data.status;
+    const message = data.message || '';
+    const line = data.line !== undefined ? data.line : gcodeCurrentLine;
+    const lineNumber = data.lineNumber;
+    
+    gcodeCurrentLine = line;
+    
+    if (status === 'completed' || status === 'cancelled') {
+        gcodeExecutionState = 'idle';
+        gcodeCurrentLine = 0;
+        highlightGcodeLine(null, 'completed');
+    } else if (status === 'paused') {
+        gcodeExecutionState = 'paused';
+    } else if (status === 'running') {
+        gcodeExecutionState = 'running';
+        if (lineNumber !== undefined) {
+            highlightGcodeLine(lineNumber, 'executed');
+        }
+    } else if (status === 'error') {
+        if (lineNumber !== undefined) {
+            highlightGcodeLine(lineNumber, 'error');
+        }
+    }
+    
+    updateGcodeButtons();
+    addLog(`G-code: ${message}`, status === 'error' ? 'error' : 'info');
+});
+
 function checkExistingConnection() {
     // Check if there's an existing connection to the default IP
     const ip = document.getElementById('ipInput')?.value.trim() || '192.168.1.15';
@@ -452,6 +489,7 @@ function updateConnectionUI(connected, message) {
 
     addLog(message, connected ? 'info' : 'error');
     updateStatusBar();
+    updateGcodeButtons();
 }
 
 let positionUpdateInterval = null;
@@ -716,5 +754,350 @@ function clearLogs() {
                 console.error('Error clearing logs:', error);
                 addLog('Error clearing logs: ' + error.message, 'error');
             });
+    }
+}
+
+// G-code file loading
+function loadGcodeFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    // Check file extension
+    const fileName = file.name.toLowerCase();
+    if (!fileName.endsWith('.gcode') && !fileName.endsWith('.nc') && !fileName.endsWith('.txt')) {
+        alert('Please select a valid G-code file (.gcode, .nc, or .txt)');
+        return;
+    }
+    
+    loadedGcodeFile = file;
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        gcodeContent = e.target.result;
+        displayGcode(gcodeContent, file.name);
+        addLog(`G-code file loaded: ${file.name}`, 'info');
+    };
+    
+    reader.onerror = function() {
+        alert('Error reading file');
+        addLog('Error reading G-code file', 'error');
+    };
+    
+    reader.readAsText(file);
+}
+
+function displayGcode(content, fileName) {
+    const textarea = document.getElementById('gcodeTextarea');
+    const linesContainer = document.getElementById('gcodeLines');
+    
+    if (textarea) {
+        textarea.value = content;
+        
+        // Create line highlights
+        if (linesContainer) {
+            const lines = content.split('\n');
+            linesContainer.innerHTML = '';
+            lines.forEach((line, index) => {
+                const lineDiv = document.createElement('div');
+                lineDiv.className = 'gcode-line';
+                lineDiv.id = `gcode-line-${index + 1}`;
+                lineDiv.textContent = line || ' '; // Empty lines need space to maintain height
+                linesContainer.appendChild(lineDiv);
+            });
+        }
+        
+        // Save to localStorage
+        try {
+            localStorage.setItem('gcodeContent', content);
+            localStorage.setItem('gcodeFileName', fileName || 'Untitled.gcode');
+        } catch (e) {
+            console.warn('Failed to save G-code to localStorage:', e);
+        }
+        
+        // Update status bar
+        const statusFileName = document.getElementById('statusFileName');
+        const statusFileRows = document.getElementById('statusFileRows');
+        
+        if (statusFileName) {
+            statusFileName.textContent = fileName || 'Untitled.gcode';
+        }
+        
+        if (statusFileRows) {
+            const lines = content.split('\n').length;
+            statusFileRows.textContent = `Loaded File: ${lines} rows`;
+        }
+        
+        // Reset execution state
+        gcodeExecutionState = 'idle';
+        gcodeCurrentLine = 0;
+        updateGcodeButtons();
+        
+        // Switch to G-code tab if not already active
+        switchMiddleTab('gcode');
+    }
+}
+
+function highlightGcodeLine(lineNumber, status) {
+    // Remove current line highlight
+    const currentLine = document.querySelector('.gcode-line.current');
+    if (currentLine) {
+        currentLine.classList.remove('current');
+    }
+    
+    if (lineNumber === null) {
+        return; // Clear all highlights
+    }
+    
+    const lineElement = document.getElementById(`gcode-line-${lineNumber}`);
+    if (lineElement) {
+        if (status === 'executed') {
+            lineElement.classList.add('executed');
+            lineElement.classList.remove('current', 'error');
+        } else if (status === 'current') {
+            lineElement.classList.add('current');
+            lineElement.classList.remove('error');
+        } else if (status === 'error') {
+            lineElement.classList.add('error');
+            lineElement.classList.remove('current');
+        }
+        
+        // Scroll to current line
+        lineElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
+
+function restoreGcodeFile() {
+    try {
+        const savedContent = localStorage.getItem('gcodeContent');
+        const savedFileName = localStorage.getItem('gcodeFileName');
+        
+        if (savedContent && savedContent.trim() !== '') {
+            gcodeContent = savedContent;
+            loadedGcodeFile = savedFileName ? { name: savedFileName } : null;
+            
+            const textarea = document.getElementById('gcodeTextarea');
+            if (textarea) {
+                textarea.value = savedContent;
+            }
+            
+            // Update status bar
+            const statusFileName = document.getElementById('statusFileName');
+            const statusFileRows = document.getElementById('statusFileRows');
+            
+            if (statusFileName && savedFileName) {
+                statusFileName.textContent = savedFileName;
+            }
+            
+            if (statusFileRows) {
+                const lines = savedContent.split('\n').length;
+                statusFileRows.textContent = `Loaded File: ${lines} rows`;
+            }
+            
+            // Reset execution state
+            gcodeExecutionState = 'idle';
+            gcodeCurrentLine = 0;
+            updateGcodeButtons();
+            
+            console.log('G-code file restored from localStorage');
+        }
+    } catch (e) {
+        console.warn('Failed to restore G-code from localStorage:', e);
+    }
+}
+
+// G-code execution functions
+function startGcode() {
+    if (!isConnected) {
+        alert('Not connected to CNC');
+        return;
+    }
+    
+    if (!gcodeContent || gcodeContent.trim() === '') {
+        alert('No G-code file loaded');
+        return;
+    }
+    
+    // Clear previous highlights
+    document.querySelectorAll('.gcode-line').forEach(line => {
+        line.classList.remove('executed', 'current', 'error');
+    });
+    
+    // Parse G-code into lines
+    gcodeLines = gcodeContent.split('\n')
+        .map(line => line.trim())
+        .filter(line => line !== '' && !line.startsWith(';') && !line.startsWith('('));
+    
+    if (gcodeLines.length === 0) {
+        alert('No valid G-code commands found');
+        return;
+    }
+    
+    gcodeCurrentLine = 0;
+    gcodeExecutionState = 'running';
+    updateGcodeButtons();
+    
+    addLog(`Starting G-code execution: ${gcodeLines.length} lines`, 'info');
+    socket.emit('start_gcode', { lines: gcodeLines });
+}
+
+function pauseGcode() {
+    if (gcodeExecutionState === 'running') {
+        gcodeExecutionState = 'paused';
+        updateGcodeButtons();
+        socket.emit('pause_gcode');
+        addLog('G-code execution paused', 'info');
+    }
+}
+
+function resumeGcode() {
+    if (gcodeExecutionState === 'paused') {
+        gcodeExecutionState = 'running';
+        updateGcodeButtons();
+        socket.emit('resume_gcode');
+        addLog('G-code execution resumed', 'info');
+    }
+}
+
+function cancelGcode() {
+    if (gcodeExecutionState === 'running' || gcodeExecutionState === 'paused') {
+        gcodeExecutionState = 'cancelled';
+        updateGcodeButtons();
+        socket.emit('cancel_gcode');
+        addLog('G-code execution cancelled', 'info');
+        
+        // Reset after a moment
+        setTimeout(() => {
+            gcodeExecutionState = 'idle';
+            gcodeCurrentLine = 0;
+            updateGcodeButtons();
+        }, 1000);
+    }
+}
+
+function updateGcodeButtons() {
+    const startBtn = document.getElementById('gcodeStartBtn');
+    const pauseBtn = document.getElementById('gcodePauseBtn');
+    const resumeBtn = document.getElementById('gcodeResumeBtn');
+    const cancelBtn = document.getElementById('gcodeCancelBtn');
+    
+    const hasGcode = gcodeContent && gcodeContent.trim() !== '';
+    
+    if (startBtn) {
+        startBtn.disabled = !isConnected || !hasGcode || gcodeExecutionState !== 'idle';
+    }
+    
+    if (pauseBtn) {
+        pauseBtn.disabled = gcodeExecutionState !== 'running';
+        pauseBtn.style.display = gcodeExecutionState === 'running' ? 'flex' : 'none';
+    }
+    
+    if (resumeBtn) {
+        resumeBtn.disabled = gcodeExecutionState !== 'paused';
+        resumeBtn.style.display = gcodeExecutionState === 'paused' ? 'flex' : 'none';
+    }
+    
+    if (cancelBtn) {
+        cancelBtn.disabled = gcodeExecutionState !== 'running' && gcodeExecutionState !== 'paused';
+    }
+}
+
+function clearGcode() {
+    const textarea = document.getElementById('gcodeTextarea');
+    if (textarea) {
+        textarea.value = '';
+    }
+    
+    gcodeContent = '';
+    loadedGcodeFile = null;
+    gcodeLines = [];
+    gcodeCurrentLine = 0;
+    gcodeExecutionState = 'idle';
+    
+    // Clear from localStorage
+    try {
+        localStorage.removeItem('gcodeContent');
+        localStorage.removeItem('gcodeFileName');
+    } catch (e) {
+        console.warn('Failed to clear G-code from localStorage:', e);
+    }
+    
+    const statusFileName = document.getElementById('statusFileName');
+    const statusFileRows = document.getElementById('statusFileRows');
+    
+    if (statusFileName) {
+        statusFileName.textContent = 'No file loaded';
+    }
+    
+    if (statusFileRows) {
+        statusFileRows.textContent = 'Loaded File: 0 rows';
+    }
+    
+    // Reset file input
+    const fileInput = document.getElementById('gcodeFileInput');
+    if (fileInput) {
+        fileInput.value = '';
+    }
+    
+    updateGcodeButtons();
+}
+
+function pauseGcode() {
+    if (gcodeExecutionState === 'running') {
+        gcodeExecutionState = 'paused';
+        updateGcodeButtons();
+        socket.emit('pause_gcode');
+        addLog('G-code execution paused', 'info');
+    }
+}
+
+function resumeGcode() {
+    if (gcodeExecutionState === 'paused') {
+        gcodeExecutionState = 'running';
+        updateGcodeButtons();
+        socket.emit('resume_gcode');
+        addLog('G-code execution resumed', 'info');
+    }
+}
+
+function cancelGcode() {
+    if (gcodeExecutionState === 'running' || gcodeExecutionState === 'paused') {
+        gcodeExecutionState = 'cancelled';
+        updateGcodeButtons();
+        socket.emit('cancel_gcode');
+        addLog('G-code execution cancelled', 'info');
+        
+        // Reset after a moment
+        setTimeout(() => {
+            gcodeExecutionState = 'idle';
+            gcodeCurrentLine = 0;
+            updateGcodeButtons();
+        }, 1000);
+    }
+}
+
+function updateGcodeButtons() {
+    const startBtn = document.getElementById('gcodeStartBtn');
+    const pauseBtn = document.getElementById('gcodePauseBtn');
+    const resumeBtn = document.getElementById('gcodeResumeBtn');
+    const cancelBtn = document.getElementById('gcodeCancelBtn');
+    
+    const hasGcode = gcodeContent && gcodeContent.trim() !== '';
+    
+    if (startBtn) {
+        startBtn.disabled = !isConnected || !hasGcode || gcodeExecutionState !== 'idle';
+    }
+    
+    if (pauseBtn) {
+        pauseBtn.disabled = gcodeExecutionState !== 'running';
+        pauseBtn.style.display = gcodeExecutionState === 'running' ? 'flex' : 'none';
+    }
+    
+    if (resumeBtn) {
+        resumeBtn.disabled = gcodeExecutionState !== 'paused';
+        resumeBtn.style.display = gcodeExecutionState === 'paused' ? 'flex' : 'none';
+    }
+    
+    if (cancelBtn) {
+        cancelBtn.disabled = gcodeExecutionState !== 'running' && gcodeExecutionState !== 'paused';
     }
 }
