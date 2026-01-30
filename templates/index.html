@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FluidNC Controller</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>🎛️ FluidNC Controller</h1>
+        
+        <!-- Connection Zone -->
+        <div class="connection-zone">
+            <h2>Connection</h2>
+            <div class="input-group">
+                <input type="text" id="ipInput" placeholder="Enter IP address" value="192.168.1.15">
+                <button class="btn btn-connect" id="connectBtn" onclick="connectToCNC()">Connect</button>
+                <button class="btn btn-disconnect" id="disconnectBtn" onclick="disconnectFromCNC()" disabled>Disconnect</button>
+            </div>
+            <div id="status" class="status disconnected">Disconnected</div>
+        </div>
+
+        <!-- Position Display -->
+        <div class="position-display">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h2 style="margin: 0;">Position Display</h2>
+                <button class="btn btn-connect" id="resetPosBtn" onclick="resetRelativePosition()" disabled style="padding: 8px 16px; font-size: 14px;">Set Work Origin (G92)</button>
+            </div>
+            
+            <!-- Work Coordinates -->
+            <div style="margin-bottom: 20px;">
+                <h3 style="font-size: 1.1em; margin-bottom: 10px; text-align: center; opacity: 0.95;">Work Coordinates (WPos) - Absolute</h3>
+                <div class="position-grid">
+                    <div class="position-item">
+                        <label>Xw</label>
+                        <span class="value" id="posXw">0.000</span><span class="unit">mm</span>
+                    </div>
+                    <div class="position-item">
+                        <label>Yw</label>
+                        <span class="value" id="posYw">0.000</span><span class="unit">mm</span>
+                    </div>
+                    <div class="position-item">
+                        <label>Zw</label>
+                        <span class="value" id="posZw">0.000</span><span class="unit">mm</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Machine Coordinates -->
+            <div>
+                <h3 style="font-size: 1.1em; margin-bottom: 10px; text-align: center; opacity: 0.95;">Machine Coordinates (MPos) - Absolute</h3>
+                <div class="position-grid">
+                    <div class="position-item">
+                        <label>Xm</label>
+                        <span class="value" id="posXm">0.000</span><span class="unit">mm</span>
+                    </div>
+                    <div class="position-item">
+                        <label>Ym</label>
+                        <span class="value" id="posYm">0.000</span><span class="unit">mm</span>
+                    </div>
+                    <div class="position-item">
+                        <label>Zm</label>
+                        <span class="value" id="posZm">0.000</span><span class="unit">mm</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Square Movement Zone -->
+        <div class="control-zone" style="margin-bottom: 30px;">
+            <h2>Square Movement</h2>
+            <div style="background: #f8f9fa; border-radius: 10px; padding: 20px; border: 2px solid #e9ecef;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
+                    <div>
+                        <label for="squareSize" style="display: block; font-weight: 600; color: #495057; margin-bottom: 8px;">Square Size (mm):</label>
+                        <input type="number" id="squareSize" value="50" min="1" max="500" step="0.1" style="width: 100%; padding: 10px; border: 2px solid #dee2e6; border-radius: 8px; font-size: 16px;">
+                    </div>
+                    <div>
+                        <label for="squareFeedrate" style="display: block; font-weight: 600; color: #495057; margin-bottom: 8px;">Feedrate (mm/min):</label>
+                        <input type="number" id="squareFeedrate" value="500" min="10" max="5000" step="10" style="width: 100%; padding: 10px; border: 2px solid #dee2e6; border-radius: 8px; font-size: 16px;">
+                    </div>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-connect" id="startSquareBtn" onclick="startSquareMovement()" disabled style="flex: 1;">Start Square Movement</button>
+                    <button class="btn btn-disconnect" id="cancelSquareBtn" onclick="cancelSquareMovement()" disabled style="flex: 1;">Cancel</button>
+                </div>
+                <div id="squareStatus" style="margin-top: 15px; padding: 10px; border-radius: 8px; display: none;"></div>
+            </div>
+        </div>
+
+        <!-- Control Zone -->
+        <div class="control-zone">
+            <h2>Axis Control</h2>
+            
+            <!-- Movement Grid: 3 rows x 4 columns -->
+            <div class="movement-grid">
+                <!-- Row 1 -->
+                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '-', 'Y', '+')" disabled title="X- Y+">
+                    <span class="arrow-diagonal">↖</span>
+                </button>
+                <button class="btn-grid btn-y-positive" onclick="moveAxis('Y', '+')" disabled title="Y+">
+                    <span class="arrow-up">▲</span>
+                    <span class="axis-label">Y+</span>
+                </button>
+                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '+', 'Y', '+')" disabled title="X+ Y+">
+                    <span class="arrow-diagonal">↗</span>
+                </button>
+                <button class="btn-grid btn-z-positive" onclick="moveAxis('Z', '+')" disabled title="Z+">
+                    <span class="arrow-up">▲</span>
+                    <span class="axis-label">Z+</span>
+                </button>
+                
+                <!-- Row 2 -->
+                <button class="btn-grid btn-x-negative" onclick="moveAxis('X', '-')" disabled title="X-">
+                    <span class="arrow-left">◄</span>
+                    <span class="axis-label">X-</span>
+                </button>
+                <button class="btn-grid btn-home" onclick="homeMachine()" disabled title="Home">
+                    <span class="home-icon">⌂</span>
+                </button>
+                <button class="btn-grid btn-x-positive" onclick="moveAxis('X', '+')" disabled title="X+">
+                    <span class="arrow-right">►</span>
+                    <span class="axis-label">X+</span>
+                </button>
+                <button class="btn-grid btn-empty" disabled></button>
+                
+                <!-- Row 3 -->
+                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '-', 'Y', '-')" disabled title="X- Y-">
+                    <span class="arrow-diagonal">↙</span>
+                </button>
+                <button class="btn-grid btn-y-negative" onclick="moveAxis('Y', '-')" disabled title="Y-">
+                    <span class="arrow-down">▼</span>
+                    <span class="axis-label">Y-</span>
+                </button>
+                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '+', 'Y', '-')" disabled title="X+ Y-">
+                    <span class="arrow-diagonal">↘</span>
+                </button>
+                <button class="btn-grid btn-z-negative" onclick="moveAxis('Z', '-')" disabled title="Z-">
+                    <span class="arrow-down">▼</span>
+                    <span class="axis-label">Z-</span>
+                </button>
+            </div>
+
+            <!-- Parameter Controls -->
+            <div class="parameter-controls">
+                <div class="param-row">
+                    <label for="stepSizeXY">Step size XY</label>
+                    <input type="number" id="stepSizeXY" value="1" min="0.1" max="100" step="0.1" class="param-input">
+                    <button class="param-btn" onclick="setUnit('XY', 'mm')">Millimeters</button>
+                </div>
+                <div class="param-row">
+                    <label for="stepSizeZ">Step size Z</label>
+                    <input type="number" id="stepSizeZ" value="1" min="0.1" max="100" step="0.1" class="param-input">
+                    <button class="param-btn" onclick="increaseStepZ()">Larger</button>
+                </div>
+                <div class="param-row">
+                    <label for="feedRate">Feed rate</label>
+                    <input type="number" id="feedRate" value="100" min="10" max="5000" step="10" class="param-input">
+                    <button class="param-btn" onclick="decreaseFeedRate()">Smaller</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Response Log -->
+        <div class="response-log">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <h3>Response Log</h3>
+                <div>
+                    <button onclick="viewLogs()" class="btn-secondary" style="margin-right: 10px;">View Logs File</button>
+                    <button onclick="clearLogs()" class="btn-secondary">Clear Logs</button>
+                </div>
+            </div>
+            <div id="logContainer"></div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

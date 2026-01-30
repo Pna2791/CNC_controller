@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Position Update Test</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+</head>
+<body>
+    <h1>Position Update Test</h1>
+    <div id="status">Not connected</div>
+    <div id="position">
+        <p>X: <span id="posX">0.000</span></p>
+        <p>Y: <span id="posY">0.000</span></p>
+        <p>Z: <span id="posZ">0.000</span></p>
+    </div>
+    <div id="log"></div>
+
+    <script>
+        const socket = io('http://localhost:5000');
+        const log = document.getElementById('log');
+        
+        function addLog(msg) {
+            const p = document.createElement('p');
+            p.textContent = new Date().toLocaleTimeString() + ': ' + msg;
+            log.appendChild(p);
+            console.log(msg);
+        }
+
+        socket.on('connect', () => {
+            addLog('Connected to server');
+            document.getElementById('status').textContent = 'Connected';
+        });
+
+        socket.on('disconnect', () => {
+            addLog('Disconnected from server');
+            document.getElementById('status').textContent = 'Disconnected';
+        });
+
+        socket.on('position_update', (data) => {
+            addLog('Received position_update: ' + JSON.stringify(data));
+            if (data && typeof data.x !== 'undefined') {
+                document.getElementById('posX').textContent = data.x.toFixed(3);
+                document.getElementById('posY').textContent = data.y.toFixed(3);
+                document.getElementById('posZ').textContent = data.z.toFixed(3);
+                addLog('Position updated: X=' + data.x + ', Y=' + data.y + ', Z=' + data.z);
+            }
+        });
+
+        socket.on('response', (data) => {
+            addLog('Response: ' + data.data);
+        });
+
+        socket.on('error', (data) => {
+            addLog('Error: ' + data.data);
+        });
+
+        // Test: Connect and query position
+        setTimeout(() => {
+            addLog('Sending connect_to_cnc');
+            socket.emit('connect_to_cnc', { ip: '192.168.1.15' });
+        }, 1000);
+
+        setTimeout(() => {
+            addLog('Sending get_position');
+            socket.emit('get_position');
+        }, 3000);
+
+        // Query position every 2 seconds
+        setInterval(() => {
+            if (socket.connected) {
+                socket.emit('get_position');
+            }
+        }, 2000);
+    </script>
+</body>
+</html>
