@@ -5,6 +5,140 @@ let isConnected = false;
 let lastDisplayedWorkPos = { x: null, y: null, z: null };
 let lastDisplayedMachinePos = { x: null, y: null, z: null };
 
+// Visualizer state
+let visualizerCanvas = null;
+let visualizerCtx = null;
+let toolPath = [];
+let currentPosition = { x: 0, y: 0, z: 0 };
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', () => {
+    initializeTabs();
+    initializeVisualizer();
+    updateStatusBar();
+    checkExistingConnection();
+});
+
+// Tab switching functionality
+function initializeTabs() {
+    // Middle panel tabs only (left panel no longer uses tabs)
+    const middleTabs = document.querySelectorAll('.middle-panel .tab');
+    middleTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            const tabName = tab.getAttribute('data-tab');
+            switchMiddleTab(tabName);
+        });
+    });
+}
+
+function switchMiddleTab(tabName) {
+    // Update tab active states
+    document.querySelectorAll('.middle-panel .tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.middle-panel .tab-content').forEach(c => c.classList.remove('active'));
+    
+    const activeTab = document.querySelector(`.middle-panel .tab[data-tab="${tabName}"]`);
+    const activeContent = document.getElementById(`${tabName}-content`);
+    
+    if (activeTab) activeTab.classList.add('active');
+    if (activeContent) activeContent.classList.add('active');
+}
+
+// Visualizer initialization
+function initializeVisualizer() {
+    visualizerCanvas = document.getElementById('visualizerCanvas');
+    if (!visualizerCanvas) return;
+    
+    visualizerCtx = visualizerCanvas.getContext('2d');
+    
+    // Set canvas size
+    const resizeCanvas = () => {
+        const container = visualizerCanvas.parentElement;
+        visualizerCanvas.width = container.clientWidth;
+        visualizerCanvas.height = container.clientHeight;
+        drawVisualizer();
+    };
+    
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+    
+    // Draw initial state
+    drawVisualizer();
+}
+
+function drawVisualizer() {
+    if (!visualizerCanvas || !visualizerCtx) return;
+    
+    const width = visualizerCanvas.width;
+    const height = visualizerCanvas.height;
+    
+    // Clear canvas
+    visualizerCtx.fillStyle = '#b0d4f0';
+    visualizerCtx.fillRect(0, 0, width, height);
+    
+    if (toolPath.length === 0) return;
+    
+    // Calculate bounds
+    let minX = Infinity, maxX = -Infinity;
+    let minY = Infinity, maxY = -Infinity;
+    
+    toolPath.forEach(point => {
+        minX = Math.min(minX, point.x);
+        maxX = Math.max(maxX, point.x);
+        minY = Math.min(minY, point.y);
+        maxY = Math.max(maxY, point.y);
+    });
+    
+    if (minX === Infinity) return;
+    
+    // Add padding
+    const padding = 20;
+    const rangeX = maxX - minX || 1;
+    const rangeY = maxY - minY || 1;
+    
+    // Calculate scale
+    const scaleX = (width - padding * 2) / rangeX;
+    const scaleY = (height - padding * 2) / rangeY;
+    const scale = Math.min(scaleX, scaleY);
+    
+    // Draw tool path
+    visualizerCtx.strokeStyle = '#ffd700';
+    visualizerCtx.lineWidth = 1;
+    visualizerCtx.beginPath();
+    
+    toolPath.forEach((point, index) => {
+        const x = (point.x - minX) * scale + padding;
+        const y = height - ((point.y - minY) * scale + padding); // Flip Y axis
+        
+        if (index === 0) {
+            visualizerCtx.moveTo(x, y);
+        } else {
+            visualizerCtx.lineTo(x, y);
+        }
+    });
+    
+    visualizerCtx.stroke();
+    
+    // Draw current position marker
+    if (currentPosition.x !== undefined && currentPosition.y !== undefined) {
+        const x = (currentPosition.x - minX) * scale + padding;
+        const y = height - ((currentPosition.y - minY) * scale + padding);
+        
+        // Draw teardrop marker
+        visualizerCtx.fillStyle = '#ffd700';
+        visualizerCtx.beginPath();
+        visualizerCtx.arc(x, y, 5, 0, Math.PI * 2);
+        visualizerCtx.fill();
+        
+        // Draw triangle tip
+        visualizerCtx.beginPath();
+        visualizerCtx.moveTo(x, y - 5);
+        visualizerCtx.lineTo(x - 3, y - 10);
+        visualizerCtx.lineTo(x + 3, y - 10);
+        visualizerCtx.closePath();
+        visualizerCtx.fill();
+    }
+}
+
 // Socket event handlers
 socket.on('connect', () => {
     addLog('Connected to server', 'info');
@@ -131,6 +265,25 @@ socket.on('square_status', (data) => {
     addLog(`Square Movement: ${data.message}`, data.status === 'error' ? 'error' : 'info');
 });
 
+function checkExistingConnection() {
+    // Check if there's an existing connection to the default IP
+    const ip = document.getElementById('ipInput')?.value.trim() || '192.168.1.15';
+    
+    fetch(`/api/connection/status?ip=${encodeURIComponent(ip)}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.connected) {
+                // Connection exists, restore UI state
+                console.log('Found existing connection, restoring UI state');
+                // Emit connect event to restore connection for this session
+                socket.emit('connect_to_cnc', { ip: ip });
+            }
+        })
+        .catch(error => {
+            console.log('No existing connection found or error checking status:', error);
+        });
+}
+
 function connectToCNC() {
     const ip = document.getElementById('ipInput').value.trim();
     if (!ip) {
@@ -207,6 +360,28 @@ function homeMachine() {
     }
 }
 
+function resetMachine() {
+    if (!isConnected) {
+        alert('Not connected to CNC');
+        return;
+    }
+    
+    if (confirm('Reset machine? This will send a reset command.')) {
+        socket.emit('send_command', { command: '\x18' }); // Ctrl-X (soft reset)
+    }
+}
+
+function zeroAxis(axis) {
+    if (!isConnected) {
+        alert('Not connected to CNC');
+        return;
+    }
+    
+    if (confirm(`Zero ${axis} axis at current position?`)) {
+        socket.emit('send_command', { command: `G92 ${axis}0` });
+    }
+}
+
 function setUnit(axis, unit) {
     // This function can be used to set units if needed
     console.log(`Setting unit for ${axis} to ${unit}`);
@@ -227,36 +402,56 @@ function decreaseFeedRate() {
 }
 
 function updateConnectionUI(connected, message) {
-    const statusDiv = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const statusConnection = document.getElementById('statusConnection');
     const connectBtn = document.getElementById('connectBtn');
     const disconnectBtn = document.getElementById('disconnectBtn');
-    const moveButtons = document.querySelectorAll('.btn-grid:not(.btn-empty)');
-    const startSquareBtn = document.getElementById('startSquareBtn');
-    const resetPosBtn = document.getElementById('resetPosBtn');
+    const homeBtn = document.getElementById('homeBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const jogButtons = document.querySelectorAll('.jog-btn');
+    const zeroButtons = document.querySelectorAll('.zero-btn');
     
     if (connected) {
-        statusDiv.textContent = `Connected: ${message}`;
-        statusDiv.className = 'status connected';
-        connectBtn.disabled = true;
-        disconnectBtn.disabled = false;
-        moveButtons.forEach(btn => btn.disabled = false);
-        startSquareBtn.disabled = false;
-        if (resetPosBtn) resetPosBtn.disabled = false;
+        if (statusText) {
+            statusText.textContent = 'CONNECTED';
+            statusText.classList.add('connected');
+            statusText.classList.remove('disconnected');
+        }
+        if (statusConnection) {
+            statusConnection.textContent = 'CONNECTED';
+        }
+        if (connectBtn) connectBtn.disabled = true;
+        if (disconnectBtn) disconnectBtn.disabled = false;
+        if (homeBtn) homeBtn.disabled = false;
+        if (resetBtn) resetBtn.disabled = false;
+        jogButtons.forEach(btn => {
+            // Enable all jog buttons except empty ones
+            if (btn.textContent.trim() !== '') {
+                btn.disabled = false;
+            }
+        });
+        zeroButtons.forEach(btn => btn.disabled = false);
         startPositionUpdates();
     } else {
-        statusDiv.textContent = `Disconnected: ${message}`;
-        statusDiv.className = 'status disconnected';
-        connectBtn.disabled = false;
-        disconnectBtn.disabled = true;
-        moveButtons.forEach(btn => btn.disabled = true);
-        startSquareBtn.disabled = true;
-        if (resetPosBtn) resetPosBtn.disabled = true;
-        document.getElementById('cancelSquareBtn').disabled = true;
-        document.getElementById('squareStatus').style.display = 'none';
+        if (statusText) {
+            statusText.textContent = 'DISCONNECTED';
+            statusText.classList.remove('connected');
+            statusText.classList.add('disconnected');
+        }
+        if (statusConnection) {
+            statusConnection.textContent = 'DISCONNECTED';
+        }
+        if (connectBtn) connectBtn.disabled = false;
+        if (disconnectBtn) disconnectBtn.disabled = true;
+        if (homeBtn) homeBtn.disabled = true;
+        if (resetBtn) resetBtn.disabled = true;
+        jogButtons.forEach(btn => btn.disabled = true);
+        zeroButtons.forEach(btn => btn.disabled = true);
         stopPositionUpdates();
     }
 
     addLog(message, connected ? 'info' : 'error');
+    updateStatusBar();
 }
 
 let positionUpdateInterval = null;
@@ -287,6 +482,15 @@ function parsePosition(response) {
             z: parseFloat(mposMatch[3])
         };
         console.log('Parsed machine position from MPos format:', machinePos);
+    }
+    
+    // Parse feed rate and spindle
+    const fsMatch = response.match(/FS:([-\d.]+),([-\d.]+)/);
+    if (fsMatch) {
+        const feedRateDisplay = document.getElementById('feedRateDisplay');
+        const spindleDisplay = document.getElementById('spindleDisplay');
+        if (feedRateDisplay) feedRateDisplay.textContent = fsMatch[1];
+        if (spindleDisplay) spindleDisplay.textContent = fsMatch[2];
     }
     
     // Fallback to G54 if neither found
@@ -334,6 +538,10 @@ function updatePosition(workPos, machinePos) {
                     lastDisplayedWorkPos.y = newYw;
                     lastDisplayedWorkPos.z = newZw;
                     
+                    // Update visualizer current position
+                    currentPosition = { x: newXw, y: newYw, z: newZw };
+                    drawVisualizer();
+                    
                     console.log(`Updated Work Coordinates: X=${newXw.toFixed(3)}, Y=${newYw.toFixed(3)}, Z=${newZw.toFixed(3)}`);
                 } else {
                     console.log('Skipped updating work coordinates (zeros detected, keeping current values)');
@@ -364,6 +572,7 @@ function updatePosition(workPos, machinePos) {
             }
         }
         
+        updateStatusBar();
         console.log('Position display updated successfully');
     } catch (e) {
         console.error('Error updating position display:', e);
@@ -392,14 +601,22 @@ function stopPositionUpdates() {
     updatePosition({x: 0, y: 0, z: 0}, {x: 0, y: 0, z: 0});
 }
 
+function updateStatusBar() {
+    const stepSizeXY = document.getElementById('stepSizeXY');
+    const statusStepSize = document.getElementById('statusStepSize');
+    if (stepSizeXY && statusStepSize) {
+        statusStepSize.textContent = parseFloat(stepSizeXY.value || 10).toFixed(1);
+    }
+}
+
 function startSquareMovement() {
     if (!isConnected) {
         alert('Not connected to CNC');
         return;
     }
 
-    const size = parseFloat(document.getElementById('squareSize').value);
-    const feedrate = parseFloat(document.getElementById('squareFeedrate').value);
+    const size = parseFloat(document.getElementById('squareSize')?.value || 50);
+    const feedrate = parseFloat(document.getElementById('squareFeedrate')?.value || 500);
 
     if (isNaN(size) || size <= 0) {
         alert('Please enter a valid square size');
@@ -411,12 +628,6 @@ function startSquareMovement() {
         return;
     }
 
-    document.getElementById('startSquareBtn').disabled = true;
-    document.getElementById('cancelSquareBtn').disabled = false;
-    document.getElementById('squareStatus').style.display = 'block';
-    document.getElementById('squareStatus').textContent = 'Starting square movement...';
-    document.getElementById('squareStatus').className = 'status connected';
-
     socket.emit('move_square', {
         size: size,
         feedrate: feedrate
@@ -425,33 +636,10 @@ function startSquareMovement() {
 
 function cancelSquareMovement() {
     socket.emit('cancel_square');
-    document.getElementById('startSquareBtn').disabled = false;
-    document.getElementById('cancelSquareBtn').disabled = true;
-    document.getElementById('squareStatus').textContent = 'Movement cancelled';
-    document.getElementById('squareStatus').className = 'status disconnected';
 }
 
 function updateSquareStatus(status, message, step) {
-    const statusDiv = document.getElementById('squareStatus');
-    const startBtn = document.getElementById('startSquareBtn');
-    const cancelBtn = document.getElementById('cancelSquareBtn');
-
-    statusDiv.style.display = 'block';
-    statusDiv.textContent = message;
-
-    if (status === 'started' || status === 'connected' || status === 'moving' || status === 'position_update') {
-        statusDiv.className = 'status connected';
-        startBtn.disabled = true;
-        cancelBtn.disabled = false;
-    } else if (status === 'completed') {
-        statusDiv.className = 'status connected';
-        startBtn.disabled = false;
-        cancelBtn.disabled = true;
-    } else if (status === 'error' || status === 'cancelled') {
-        statusDiv.className = 'status disconnected';
-        startBtn.disabled = false;
-        cancelBtn.disabled = true;
-    }
+    addLog(`Square Movement: ${message}`, status === 'error' ? 'error' : 'info');
 }
 
 function resetRelativePosition() {
@@ -467,6 +655,8 @@ function resetRelativePosition() {
 
 function addLog(message, type = 'info') {
     const logContainer = document.getElementById('logContainer');
+    if (!logContainer) return;
+    
     const entry = document.createElement('div');
     entry.className = `log-entry ${type}`;
     const timestamp = new Date().toLocaleTimeString();

@@ -6,7 +6,7 @@ from flask_socketio import SocketIO
 from config import SECRET_KEY, HOST, PORT, DEBUG
 from position_parser import set_socketio as set_position_parser_socketio
 from square_movement import set_socketio as set_square_movement_socketio
-from socket_handlers import register_handlers, set_socketio as set_socket_handlers_socketio
+from socket_handlers import register_handlers, set_socketio as set_socket_handlers_socketio, get_connection_status
 from logger import get_log_file_path, read_logs, clear_logs, info as log_info
 
 # Initialize Flask app
@@ -47,6 +47,14 @@ def clear_logs_endpoint():
     success = clear_logs()
     log_info("Logs cleared via API")
     return jsonify({'success': success})
+
+
+@app.route('/api/connection/status')
+def get_connection_status_endpoint():
+    """API endpoint to check connection status"""
+    ip_address = request.args.get('ip', None)
+    status = get_connection_status(ip_address)
+    return jsonify(status)
 
 
 if __name__ == '__main__':

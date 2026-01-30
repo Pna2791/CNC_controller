@@ -1,6 +1,7 @@
 """
 SocketIO event handlers for FluidNC Controller
 """
+import socket
 import threading
 import time
 from flask import request
@@ -16,6 +17,7 @@ from logger import debug as log_debug, info as log_info, warning as log_warning,
 
 # Global state
 active_connections = {}  # {session_id: FluidNCConnection}
+ip_connections = {}  # {ip_address: FluidNCConnection} - tracks connections by IP to persist across sessions
 socketio = None
 
 
@@ -32,11 +34,37 @@ def register_handlers(sio):
     
     @sio.on('connect')
     def handle_connect():
+        session_id = request.sid
+        # Check if there's a connection for the default IP (or any IP) and restore it
+        # We'll check on the client side via API
         emit('status', {'connected': False})
     
     @sio.on('disconnect')
     def handle_disconnect():
         session_id = request.sid
+        # Remove from active_connections but keep IP connection if valid
+        if session_id in active_connections:
+            conn = active_connections[session_id]
+            ip_address = conn.ip_address
+            
+            # Remove from session tracking
+            del active_connections[session_id]
+            
+            # Check if this IP has other active sessions
+            has_other_sessions = any(
+                s != session_id and c.connected 
+                for s, c in active_connections.items() 
+                if hasattr(c, 'ip_address') and c.ip_address == ip_address
+            )
+            
+            # Only remove from IP tracking if no other sessions and connection is dead
+            if not has_other_sessions and (not conn.connected or not conn.sock):
+                if ip_address in ip_connections:
+                    del ip_connections[ip_address]
+            else:
+                # Clear session_id from connection but keep connection alive
+                conn.session_id = None
+        
         # Clear position tracking for this session
         from position_parser import session_positions, session_machine_positions, g54_offsets, first_position_emitted
         if session_id in session_positions:
@@ -53,6 +81,78 @@ def register_handlers(sio):
         ip_address = data.get('ip', DEFAULT_IP)
         port = int(data.get('port', DEFAULT_TCP_PORT))
         session_id = request.sid
+        
+        # Check if there's already a connection to this IP
+        if ip_address in ip_connections:
+            conn = ip_connections[ip_address]
+            # Check if connection is still valid
+            if conn.connected and conn.sock:
+                # Reuse existing connection, just update session_id
+                conn.session_id = session_id
+                active_connections[session_id] = conn
+                
+                # Initialize position tracking for this session
+                from position_parser import session_positions, session_machine_positions
+                if session_id not in session_positions:
+                    session_positions[session_id] = None
+                if session_id not in session_machine_positions:
+                    session_machine_positions[session_id] = None
+                
+                # Query current position
+                time.sleep(0.3)
+                conn.send_command('$#')
+                time.sleep(0.3)
+                conn.send_command('?')
+                time.sleep(1.0)
+                
+                # Get and emit current position
+                from position_parser import get_relative_position
+                pos = get_relative_position(session_id)
+                position_data = {
+                    'work': pos.get('work', {'x': 0.0, 'y': 0.0, 'z': 0.0}),
+                    'machine': pos.get('machine', {'x': 0.0, 'y': 0.0, 'z': 0.0})
+                }
+                socketio.emit('position_update', position_data, room=session_id)
+                
+                emit('connection_status', {'connected': True, 'message': f'Reconnected to existing session (IP: {ip_address})'})
+                log_info(f"Reused existing connection to {ip_address} for session {session_id}")
+                return
+            else:
+                # Connection exists but is dead, remove it
+                log_warning(f"Existing connection to {ip_address} is not connected, removing and creating new")
+                if ip_address in ip_connections:
+                    try:
+                        ip_connections[ip_address].disconnect()
+                    except:
+                        pass
+                    del ip_connections[ip_address]
+                
+                # Initialize position tracking for this session
+                from position_parser import session_positions, session_machine_positions
+                if session_id not in session_positions:
+                    session_positions[session_id] = None
+                if session_id not in session_machine_positions:
+                    session_machine_positions[session_id] = None
+                
+                # Query current position
+                time.sleep(0.3)
+                conn.send_command('$#')
+                time.sleep(0.3)
+                conn.send_command('?')
+                time.sleep(1.0)
+                
+                # Get and emit current position
+                from position_parser import get_relative_position
+                pos = get_relative_position(session_id)
+                position_data = {
+                    'work': pos.get('work', {'x': 0.0, 'y': 0.0, 'z': 0.0}),
+                    'machine': pos.get('machine', {'x': 0.0, 'y': 0.0, 'z': 0.0})
+                }
+                socketio.emit('position_update', position_data, room=session_id)
+                
+                emit('connection_status', {'connected': True, 'message': f'Reconnected to existing session (IP: {ip_address})'})
+                log_info(f"Reused existing connection to {ip_address} for session {session_id}")
+                return
         
         # Initialize position tracking for this session (both work and machine)
         # Don't initialize to zeros - let the first position update set the values
@@ -76,6 +176,7 @@ def register_handlers(sio):
         
         if success:
             active_connections[session_id] = conn
+            ip_connections[ip_address] = conn  # Track by IP
             # Clear any old initial positions (work coordinates only)
             from position_parser import initial_positions
             if session_id in initial_positions:
@@ -113,8 +214,28 @@ def register_handlers(sio):
     def handle_disconnect_from_cnc():
         session_id = request.sid
         if session_id in active_connections:
-            active_connections[session_id].disconnect()
+            conn = active_connections[session_id]
+            ip_address = conn.ip_address
+            
+            # Remove from session tracking
             del active_connections[session_id]
+            
+            # Check if this IP has other active sessions
+            has_other_sessions = any(
+                s != session_id and c.connected 
+                for s, c in active_connections.items() 
+                if hasattr(c, 'ip_address') and c.ip_address == ip_address
+            )
+            
+            # Only disconnect and remove from IP tracking if no other sessions
+            if not has_other_sessions:
+                conn.disconnect()
+                if ip_address in ip_connections:
+                    del ip_connections[ip_address]
+            else:
+                # Just clear session_id from connection
+                conn.session_id = None
+            
         clear_session(session_id)
         emit('connection_status', {'connected': False, 'message': 'Disconnected'})
     
@@ -328,3 +449,25 @@ def register_handlers(sio):
 def get_active_connections():
     """Get dictionary of active connections"""
     return active_connections
+
+def get_connection_status(ip_address=None):
+    """Get connection status for an IP address or all connections"""
+    if ip_address:
+        if ip_address in ip_connections:
+            conn = ip_connections[ip_address]
+            return {
+                'connected': conn.connected and conn.sock is not None,
+                'ip': ip_address,
+                'port': conn.port
+            }
+        return {'connected': False, 'ip': ip_address}
+    else:
+        # Return all active IP connections
+        return {
+            ip: {
+                'connected': conn.connected and conn.sock is not None,
+                'ip': ip,
+                'port': conn.port
+            }
+            for ip, conn in ip_connections.items()
+        }

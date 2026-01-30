@@ -3,177 +3,172 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FluidNC Controller</title>
+    <title>FluidNC Controller - Universal Gcode Sender</title>
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <div class="container">
-        <h1>🎛️ FluidNC Controller</h1>
+    <!-- Main Container with Three Panels -->
+    <div class="main-container">
+        <!-- Left Panel -->
+        <div class="panel left-panel">
+            <!-- Connection Controls (Top) -->
+            <div class="connection-controls">
+                <div class="connection-input-group">
+                    <label for="ipInput">IP Address:</label>
+                    <input type="text" id="ipInput" placeholder="192.168.1.15" value="192.168.1.15" class="connection-input">
+                </div>
+                <div class="connection-buttons">
+                    <button class="connection-btn connect-btn" id="connectBtn" onclick="connectToCNC()" title="Connect">
+                        <span class="icon">▶</span>
+                    </button>
+                    <button class="connection-btn disconnect-btn" id="disconnectBtn" onclick="disconnectFromCNC()" disabled title="Disconnect">
+                        <span class="icon">⏸</span>
+                    </button>
+                    <button class="connection-btn" onclick="homeMachine()" id="homeBtn" disabled title="Home">
+                        <span class="icon">⌂</span>
+                    </button>
+                    <button class="connection-btn" onclick="resetMachine()" id="resetBtn" disabled title="Reset">
+                        <span class="icon">↻</span>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Controller State Component -->
+            <div class="controller-state-component">
+                <div class="connection-status-large" id="connectionStatusLarge">
+                    <div class="status-text" id="statusText">DISCONNECTED</div>
+                </div>
+                
+                <div class="dro-display">
+                    <div class="dro-axis">
+                        <div class="dro-label">X</div>
+                        <div class="dro-value" id="posXw">10.000</div>
+                        <button class="zero-btn" onclick="zeroAxis('X')" id="zeroXBtn" disabled>Zero X</button>
+                    </div>
+                    <div class="dro-axis">
+                        <div class="dro-label">Y</div>
+                        <div class="dro-value" id="posYw">0.000</div>
+                        <button class="zero-btn" onclick="zeroAxis('Y')" id="zeroYBtn" disabled>Zero Y</button>
+                    </div>
+                    <div class="dro-axis">
+                        <div class="dro-label">Z</div>
+                        <div class="dro-value" id="posZw">0.000</div>
+                        <button class="zero-btn" onclick="zeroAxis('Z')" id="zeroZBtn" disabled>Zero Z</button>
+                    </div>
+                </div>
+                
+                <div class="status-info">
+                    <div class="info-row">
+                        <span class="info-label">FEED RATE</span>
+                        <span class="info-value" id="feedRateDisplay">0</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">SPINDLE</span>
+                        <span class="info-value" id="spindleDisplay">0</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Current G-code Modes:</span>
+                        <span class="info-value" id="gcodeModes">G1 G21 G94 G90 G54 G17</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Jog Controller Component (Bottom) -->
+            <div class="jog-controller-component">
+                <div class="component-header">
+                    <span class="component-title">Jog Controller</span>
+                </div>
+                <div class="jog-grid">
+                    <button class="jog-btn" onclick="moveDiagonal('X', '-', 'Y', '+')" disabled>X-<br>Y+</button>
+                    <button class="jog-btn jog-y-pos" onclick="moveAxis('Y', '+')" disabled>Y+</button>
+                    <button class="jog-btn" onclick="moveDiagonal('X', '+', 'Y', '+')" disabled>X+<br>Y+</button>
+                    <button class="jog-btn jog-z-pos" onclick="moveAxis('Z', '+')" disabled>Z+</button>
+                    
+                    <button class="jog-btn jog-x-neg" onclick="moveAxis('X', '-')" disabled>X-</button>
+                    <button class="jog-btn jog-home" onclick="homeMachine()" disabled>⌂</button>
+                    <button class="jog-btn jog-x-pos" onclick="moveAxis('X', '+')" disabled>X+</button>
+                    <button class="jog-btn" disabled></button>
+                    
+                    <button class="jog-btn" onclick="moveDiagonal('X', '-', 'Y', '-')" disabled>X-<br>Y-</button>
+                    <button class="jog-btn jog-y-neg" onclick="moveAxis('Y', '-')" disabled>Y-</button>
+                    <button class="jog-btn" onclick="moveDiagonal('X', '+', 'Y', '-')" disabled>X+<br>Y-</button>
+                    <button class="jog-btn jog-z-neg" onclick="moveAxis('Z', '-')" disabled>Z-</button>
+                </div>
+                
+                <div class="jog-params">
+                    <div class="jog-param-row">
+                        <label>Step size XY:</label>
+                        <input type="number" id="stepSizeXY" value="10" min="0.1" max="100" step="0.1" class="jog-input">
+                        <button class="jog-param-btn" onclick="setUnit('XY', 'mm')">Millimeters</button>
+                    </div>
+                    <div class="jog-param-row">
+                        <label>Step size Z:</label>
+                        <input type="number" id="stepSizeZ" value="1" min="0.1" max="100" step="0.1" class="jog-input">
+                        <button class="jog-param-btn" onclick="increaseStepZ()">Larger</button>
+                    </div>
+                    <div class="jog-param-row">
+                        <label>Feed rate:</label>
+                        <input type="number" id="feedRate" value="1000" min="10" max="5000" step="10" class="jog-input">
+                        <button class="jog-param-btn" onclick="decreaseFeedRate()">Smaller</button>
+                    </div>
+                </div>
+            </div>
+        </div>
         
-        <!-- Connection Zone -->
-        <div class="connection-zone">
-            <h2>Connection</h2>
-            <div class="input-group">
-                <input type="text" id="ipInput" placeholder="Enter IP address" value="192.168.1.15">
-                <button class="btn btn-connect" id="connectBtn" onclick="connectToCNC()">Connect</button>
-                <button class="btn btn-disconnect" id="disconnectBtn" onclick="disconnectFromCNC()" disabled>Disconnect</button>
-            </div>
-            <div id="status" class="status disconnected">Disconnected</div>
-        </div>
-
-        <!-- Position Display -->
-        <div class="position-display">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                <h2 style="margin: 0;">Position Display</h2>
-                <button class="btn btn-connect" id="resetPosBtn" onclick="resetRelativePosition()" disabled style="padding: 8px 16px; font-size: 14px;">Set Work Origin (G92)</button>
+        <!-- Middle Panel -->
+        <div class="panel middle-panel">
+            <div class="panel-tabs">
+                <div class="tab active" data-tab="gcode">G-code</div>
+                <div class="tab active" data-tab="console">Console</div>
+                <div class="tab" data-tab="autoleveler">AutoLeveler</div>
             </div>
             
-            <!-- Work Coordinates -->
-            <div style="margin-bottom: 20px;">
-                <h3 style="font-size: 1.1em; margin-bottom: 10px; text-align: center; opacity: 0.95;">Work Coordinates (WPos) - Absolute</h3>
-                <div class="position-grid">
-                    <div class="position-item">
-                        <label>Xw</label>
-                        <span class="value" id="posXw">0.000</span><span class="unit">mm</span>
-                    </div>
-                    <div class="position-item">
-                        <label>Yw</label>
-                        <span class="value" id="posYw">0.000</span><span class="unit">mm</span>
-                    </div>
-                    <div class="position-item">
-                        <label>Zw</label>
-                        <span class="value" id="posZw">0.000</span><span class="unit">mm</span>
-                    </div>
+            <!-- G-code Tab -->
+            <div class="tab-content active" id="gcode-content">
+                <div class="gcode-editor">
+                    <textarea id="gcodeTextarea" readonly placeholder="No G-code file loaded. Use File menu to open a file."></textarea>
                 </div>
             </div>
             
-            <!-- Machine Coordinates -->
-            <div>
-                <h3 style="font-size: 1.1em; margin-bottom: 10px; text-align: center; opacity: 0.95;">Machine Coordinates (MPos) - Absolute</h3>
-                <div class="position-grid">
-                    <div class="position-item">
-                        <label>Xm</label>
-                        <span class="value" id="posXm">0.000</span><span class="unit">mm</span>
-                    </div>
-                    <div class="position-item">
-                        <label>Ym</label>
-                        <span class="value" id="posYm">0.000</span><span class="unit">mm</span>
-                    </div>
-                    <div class="position-item">
-                        <label>Zm</label>
-                        <span class="value" id="posZm">0.000</span><span class="unit">mm</span>
-                    </div>
-                </div>
+            <!-- Console Tab -->
+            <div class="tab-content active" id="console-content">
+                <div class="console-output" id="logContainer"></div>
             </div>
-        </div>
-
-        <!-- Square Movement Zone -->
-        <div class="control-zone" style="margin-bottom: 30px;">
-            <h2>Square Movement</h2>
-            <div style="background: #f8f9fa; border-radius: 10px; padding: 20px; border: 2px solid #e9ecef;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
-                    <div>
-                        <label for="squareSize" style="display: block; font-weight: 600; color: #495057; margin-bottom: 8px;">Square Size (mm):</label>
-                        <input type="number" id="squareSize" value="50" min="1" max="500" step="0.1" style="width: 100%; padding: 10px; border: 2px solid #dee2e6; border-radius: 8px; font-size: 16px;">
-                    </div>
-                    <div>
-                        <label for="squareFeedrate" style="display: block; font-weight: 600; color: #495057; margin-bottom: 8px;">Feedrate (mm/min):</label>
-                        <input type="number" id="squareFeedrate" value="500" min="10" max="5000" step="10" style="width: 100%; padding: 10px; border: 2px solid #dee2e6; border-radius: 8px; font-size: 16px;">
-                    </div>
-                </div>
-                <div style="display: flex; gap: 10px;">
-                    <button class="btn btn-connect" id="startSquareBtn" onclick="startSquareMovement()" disabled style="flex: 1;">Start Square Movement</button>
-                    <button class="btn btn-disconnect" id="cancelSquareBtn" onclick="cancelSquareMovement()" disabled style="flex: 1;">Cancel</button>
-                </div>
-                <div id="squareStatus" style="margin-top: 15px; padding: 10px; border-radius: 8px; display: none;"></div>
-            </div>
-        </div>
-
-        <!-- Control Zone -->
-        <div class="control-zone">
-            <h2>Axis Control</h2>
             
-            <!-- Movement Grid: 3 rows x 4 columns -->
-            <div class="movement-grid">
-                <!-- Row 1 -->
-                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '-', 'Y', '+')" disabled title="X- Y+">
-                    <span class="arrow-diagonal">↖</span>
-                </button>
-                <button class="btn-grid btn-y-positive" onclick="moveAxis('Y', '+')" disabled title="Y+">
-                    <span class="arrow-up">▲</span>
-                    <span class="axis-label">Y+</span>
-                </button>
-                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '+', 'Y', '+')" disabled title="X+ Y+">
-                    <span class="arrow-diagonal">↗</span>
-                </button>
-                <button class="btn-grid btn-z-positive" onclick="moveAxis('Z', '+')" disabled title="Z+">
-                    <span class="arrow-up">▲</span>
-                    <span class="axis-label">Z+</span>
-                </button>
-                
-                <!-- Row 2 -->
-                <button class="btn-grid btn-x-negative" onclick="moveAxis('X', '-')" disabled title="X-">
-                    <span class="arrow-left">◄</span>
-                    <span class="axis-label">X-</span>
-                </button>
-                <button class="btn-grid btn-home" onclick="homeMachine()" disabled title="Home">
-                    <span class="home-icon">⌂</span>
-                </button>
-                <button class="btn-grid btn-x-positive" onclick="moveAxis('X', '+')" disabled title="X+">
-                    <span class="arrow-right">►</span>
-                    <span class="axis-label">X+</span>
-                </button>
-                <button class="btn-grid btn-empty" disabled></button>
-                
-                <!-- Row 3 -->
-                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '-', 'Y', '-')" disabled title="X- Y-">
-                    <span class="arrow-diagonal">↙</span>
-                </button>
-                <button class="btn-grid btn-y-negative" onclick="moveAxis('Y', '-')" disabled title="Y-">
-                    <span class="arrow-down">▼</span>
-                    <span class="axis-label">Y-</span>
-                </button>
-                <button class="btn-grid btn-diagonal" onclick="moveDiagonal('X', '+', 'Y', '-')" disabled title="X+ Y-">
-                    <span class="arrow-diagonal">↘</span>
-                </button>
-                <button class="btn-grid btn-z-negative" onclick="moveAxis('Z', '-')" disabled title="Z-">
-                    <span class="arrow-down">▼</span>
-                    <span class="axis-label">Z-</span>
-                </button>
-            </div>
-
-            <!-- Parameter Controls -->
-            <div class="parameter-controls">
-                <div class="param-row">
-                    <label for="stepSizeXY">Step size XY</label>
-                    <input type="number" id="stepSizeXY" value="1" min="0.1" max="100" step="0.1" class="param-input">
-                    <button class="param-btn" onclick="setUnit('XY', 'mm')">Millimeters</button>
-                </div>
-                <div class="param-row">
-                    <label for="stepSizeZ">Step size Z</label>
-                    <input type="number" id="stepSizeZ" value="1" min="0.1" max="100" step="0.1" class="param-input">
-                    <button class="param-btn" onclick="increaseStepZ()">Larger</button>
-                </div>
-                <div class="param-row">
-                    <label for="feedRate">Feed rate</label>
-                    <input type="number" id="feedRate" value="100" min="10" max="5000" step="10" class="param-input">
-                    <button class="param-btn" onclick="decreaseFeedRate()">Smaller</button>
+            <!-- AutoLeveler Tab -->
+            <div class="tab-content" id="autoleveler-content">
+                <div class="toolbox-content-placeholder">
+                    <p>AutoLeveler features coming soon</p>
                 </div>
             </div>
         </div>
-
-        <!-- Response Log -->
-        <div class="response-log">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <h3>Response Log</h3>
-                <div>
-                    <button onclick="viewLogs()" class="btn-secondary" style="margin-right: 10px;">View Logs File</button>
-                    <button onclick="clearLogs()" class="btn-secondary">Clear Logs</button>
-                </div>
+        
+        <!-- Right Panel (Visualizer) -->
+        <div class="panel right-panel">
+            <div class="panel-tabs">
+                <div class="tab active" data-tab="visualizer">Visualizer</div>
             </div>
-            <div id="logContainer"></div>
+            
+            <div class="tab-content active" id="visualizer-content">
+                <div class="visualizer-controls">
+                    <button class="viz-btn" id="vizZPlus">Z+</button>
+                    <button class="viz-btn" id="vizYMinus">Y-</button>
+                </div>
+                <canvas id="visualizerCanvas"></canvas>
+                <div class="visualizer-units">MM</div>
+            </div>
         </div>
+    </div>
+    
+    <!-- Status Bar -->
+    <div class="status-bar">
+        <span class="status-item">Step size: <span id="statusStepSize">10.0</span>mm</span>
+        <span class="status-item" id="statusFileName">No file loaded</span>
+        <span class="status-item"><span id="statusConnection" style="font-weight: bold;">DISCONNECTED</span></span>
+        <span class="status-item" id="statusFileRows">Loaded File: 0 rows</span>
+        <span class="status-item">1:1</span>
+        <span class="status-item">INS Windows (CRLF)</span>
     </div>
 
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
